@@ -1,0 +1,42 @@
+/* src/app/styles/print.css */
+@media print {
+  @page {
+    size: 150mm 100mm landscape;
+    margin: 0 !important;
+  }
+
+  html,
+  body {
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 150mm !important;
+    height: 100mm !important;
+    background: #ffffff !important;
+    overflow: hidden !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  #print-area {
+    position: fixed !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 150mm !important;
+    height: 100mm !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    background: #ffffff !important;
+  }
+
+  #print-area img {
+    width: 150mm !important;
+    height: 100mm !important;
+    object-fit: contain !important;
+    display: block !important;
+  }
+}

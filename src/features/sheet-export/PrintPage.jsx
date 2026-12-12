@@ -1,0 +1,287 @@
+// src/features/sheet-export/PrintPage.jsx
+import { useEffect, useRef, useState } from 'react';
+import { Navigate, useNavigate } from 'react-router-dom';
+import {
+  Sliders,
+  CheckCircle2,
+  Circle,
+  Maximize,
+  Scissors,
+  Sparkles,
+  Printer,
+  Download,
+  FileImage,
+  Smartphone,
+} from 'lucide-react';
+import { usePhotoStudio } from '../../app/PhotoContext';
+
+// 15x10 cm horizontal a 300 DPI => 1800 x 1200 px
+const SHEET_W = 1800;
+const SHEET_H = 1200;
+const CM_PX = 120; // 1 cm = 120 px @ 300 DPI
+
+function getTemplateSlots(type) {
+  const cW = 3 * CM_PX;   // 360 px (3 cm)
+  const cH = 4 * CM_PX;   // 480 px (4 cm)
+  const pW = 3.5 * CM_PX; // 420 px (3.5 cm)
+  const pH = 4.5 * CM_PX; // 540 px (4.5 cm)
+
+  if (type === 'carnet6') {
+    const gapX = Math.round((SHEET_W - cW * 3) / 4);
+    const gapY = Math.round((SHEET_H - cH * 2) / 3);
+    return [0, 1].flatMap((r) =>
+      [0, 1, 2].map((c) => ({
+        x: gapX + c * (cW + gapX),
+        y: gapY + r * (cH + gapY),
+        w: cW,
+        h: cH,
+      }))
+    );
+  }
+
+  if (type === 'pasaporte4') {
+    const gapX = Math.round((SHEET_W - pW * 2) / 3);
+    const gapY = Math.round((SHEET_H - pH * 2) / 3);
+    return [0, 1].flatMap((r) =>
+      [0, 1].map((c) => ({
+        x: gapX + c * (pW + gapX),
+        y: gapY + r * (pH + gapY),
+        w: pW,
+        h: pH,
+      }))
+    );
+  }
+
+  // Opción A Mixta: 4 Carnet (izquierda 2x2) + 2 Pasaporte (derecha 1x2)
+  const totalW = cW * 2 + pW;
+  const gapX = Math.round((SHEET_W - totalW) / 4);
+  const gapYCarnet = Math.round((SHEET_H - cH * 2) / 3);
+  const gapYPasaporte = Math.round((SHEET_H - pH * 2) / 3);
+
+  return [
+    { x: gapX, y: gapYCarnet, w: cW, h: cH },
+    { x: gapX * 2 + cW, y: gapYCarnet, w: cW, h: cH },
+    { x: gapX, y: gapYCarnet * 2 + cH, w: cW, h: cH },
+    { x: gapX * 2 + cW, y: gapYCarnet * 2 + cH, w: cW, h: cH },
+    { x: gapX * 3 + cW * 2, y: gapYPasaporte, w: pW, h: pH },
+    { x: gapX * 3 + cW * 2, y: gapYPasaporte * 2 + pH, w: pW, h: pH },
+  ];
+}
+
+export default function PrintPage() {
+  const { activeImageUrl, adjustments, templateType, setTemplateType, showToast } = usePhotoStudio();
+  const navigate = useNavigate();
+  const canvasRef = useRef(null);
+  const [printSrc, setPrintSrc] = useState('');
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || !activeImageUrl) return;
+    canvas.width = SHEET_W;
+    canvas.height = SHEET_H;
+
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, SHEET_W, SHEET_H);
+
+    const img = new Image();
+    img.onload = () => {
+      const slots = getTemplateSlots(templateType);
+      const scaleFactor = 0.6; // Escala proporcional respecto al visor de 600x800
+
+      slots.forEach((slot) => {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(slot.x, slot.y, slot.w, slot.h);
+        ctx.clip();
+
+        ctx.filter = `brightness(${adjustments.brightness}%) contrast(${adjustments.contrast}%)`;
+        const baseScale = Math.max(slot.w / img.width, slot.h / img.height);
+        const scale = baseScale * (adjustments.zoom / 100);
+        const drawW = img.width * scale;
+        const drawH = img.height * scale;
+        const drawX = slot.x + (slot.w - drawW) / 2 + adjustments.offsetX * scaleFactor;
+        const drawY = slot.y + (slot.h - drawH) / 2 + adjustments.offsetY * scaleFactor;
+
+        ctx.drawImage(img, drawX, drawY, drawW, drawH);
+        ctx.restore();
+
+        // Guía de corte fina
+        ctx.strokeStyle = '#cbd5e1';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(slot.x, slot.y, slot.w, slot.h);
+      });
+
+      setPrintSrc(canvas.toDataURL('image/png'));
+    };
+    img.src = activeImageUrl;
+  }, [activeImageUrl, adjustments, templateType]);
+
+  if (!activeImageUrl) {
+    return <Navigate to="/captura" replace />;
+  }
+
+  function handleDownload(format) {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const mime = format === 'png' ? 'image/png' : 'image/jpeg';
+    const link = document.createElement('a');
+    link.download = `fotocarnet-10x15.${format}`;
+    link.href = canvas.toDataURL(mime, 0.96);
+    link.click();
+    showToast(`Plantilla descargada en ${format.toUpperCase()}`, 'success');
+  }
+
+  function handlePrint() {
+    window.print();
+  }
+
+  const options = [
+    {
+      id: 'mixed',
+      tag: 'Opción A • Mixta',
+      title: '4 Carnet + 2 Pasaporte',
+      desc: '3x4 cm y 3.5x4.5 cm en 10x15 cm',
+    },
+    {
+      id: 'carnet6',
+      tag: 'Opción B • Carnet',
+      title: '6 Fotos Carnet (3x4 cm)',
+      desc: 'Ideal para DNI, colegio, trámites',
+    },
+    {
+      id: 'pasaporte4',
+      tag: 'Opción C • Pasaporte',
+      title: '4 Fotos Pasaporte (3.5x4.5)',
+      desc: 'Ideal para visa, pasaporte, brevete',
+    },
+  ];
+
+  return (
+    <>
+      <section className="no-print space-y-5">
+        <div className="bg-white rounded-3xl p-5 sm:p-6 shadow-sm border border-slate-200/80">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <div>
+              <h2 className="text-lg sm:text-xl font-bold text-slate-900">
+                3. Hoja Lista para Imprimir (10x15 cm / 4x6")
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-500">
+                Alta resolución (300 DPI) con medidas oficiales y guías de corte.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => navigate('/edicion')}
+              className="text-xs font-semibold text-blue-600 bg-blue-50 hover:bg-blue-100 px-3 py-2 rounded-xl transition flex items-center gap-1"
+            >
+              <Sliders className="w-3.5 h-3.5" /> Ajustar Foto
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-5">
+            {options.map((opt) => {
+              const selected = templateType === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setTemplateType(opt.id)}
+                  className={`text-left p-3.5 rounded-2xl border-2 transition ${
+                    selected
+                      ? 'border-blue-600 bg-blue-50/70'
+                      : 'border-slate-200 hover:border-blue-300 bg-white'
+                  }`}
+                >
+                  <div className="flex items-center justify-between mb-1">
+                    <span className={`text-xs font-extrabold uppercase ${selected ? 'text-blue-700' : 'text-slate-500'}`}>
+                      {opt.tag}
+                    </span>
+                    {selected ? (
+                      <CheckCircle2 className="w-4 h-4 text-blue-600" />
+                    ) : (
+                      <Circle className="w-4 h-4 text-slate-300" />
+                    )}
+                  </div>
+                  <p className="font-bold text-sm text-slate-900">{opt.title}</p>
+                  <p className="text-[11px] text-slate-500 mt-0.5">{opt.desc}</p>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="bg-slate-200/70 p-3 sm:p-5 rounded-2xl border border-slate-300 flex flex-col items-center justify-center">
+            <div className="w-full max-w-xl bg-white shadow-xl rounded-lg overflow-hidden border border-slate-300">
+              <canvas ref={canvasRef} className="w-full h-auto block" />
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-4 mt-3 text-xs text-slate-600 font-medium">
+              <span className="flex items-center gap-1">
+                <Maximize className="w-3.5 h-3.5 text-blue-600" /> Papel: 10 x 15 cm (4x6")
+              </span>
+              <span className="flex items-center gap-1">
+                <Scissors className="w-3.5 h-3.5 text-slate-500" /> Guías de corte incluidas
+              </span>
+              <span className="flex items-center gap-1">
+                <Sparkles className="w-3.5 h-3.5 text-emerald-600" /> Calidad: 300 DPI (1800x1200 px)
+              </span>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 mt-6">
+            <button
+              type="button"
+              onClick={handlePrint}
+              className="bg-blue-600 hover:bg-blue-700 active:scale-[0.99] text-white font-bold py-4 px-5 rounded-2xl shadow-lg shadow-blue-600/30 transition flex items-center justify-center gap-2.5 text-base"
+            >
+              <Printer className="w-6 h-6" />
+              <div className="text-left">
+                <span className="block leading-tight">Imprimir Directamente</span>
+                <span className="block text-[11px] font-normal text-blue-100">
+                  Impresora Wi-Fi / Papel 10x15 cm
+                </span>
+              </div>
+            </button>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => handleDownload('jpg')}
+                className="bg-slate-900 hover:bg-slate-800 active:scale-[0.99] text-white font-bold py-3.5 px-3 rounded-2xl shadow-md transition flex flex-col items-center justify-center gap-1 text-xs sm:text-sm"
+              >
+                <Download className="w-5 h-5 text-emerald-400" />
+                <span>Descargar JPG</span>
+                <span className="text-[10px] font-normal text-slate-400">Epson / HP / Canon</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDownload('png')}
+                className="bg-slate-100 hover:bg-slate-200 active:scale-[0.99] text-slate-800 border border-slate-300 font-bold py-3.5 px-3 rounded-2xl transition flex flex-col items-center justify-center gap-1 text-xs sm:text-sm"
+              >
+                <FileImage className="w-5 h-5 text-blue-600" />
+                <span>Descargar PNG</span>
+                <span className="text-[10px] font-normal text-slate-500">Máxima nitidez</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="mt-5 bg-amber-50 border border-amber-200/80 rounded-2xl p-3.5 text-xs text-amber-900 flex items-start gap-2.5">
+            <Smartphone className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-bold">Tip para Epson iPrint / HP Smart / Canon PRINT:</p>
+              <p className="mt-0.5 text-amber-800">
+                Si usas la app de tu impresora, presiona <strong>Descargar JPG</strong>, abre la imagen en tu app de impresión, selecciona tamaño de papel <strong>10x15 cm (4x6") Sin Bordes</strong> y ¡listo! Las medidas saldrán exactas al milímetro.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Área exclusiva para impresión 150mm x 100mm */}
+      {printSrc && (
+        <div id="print-area" className="hidden">
+          <img src={printSrc} alt="Plantilla FotoCarnet 10x15cm" />
+        </div>
+      )}
+    </>
+  );
+}
