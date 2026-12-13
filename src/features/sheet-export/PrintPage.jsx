@@ -11,10 +11,12 @@ import {
   Printer,
   Download,
   FileImage,
+  FileText,
   Share2,
   Smartphone,
 } from 'lucide-react';
 import { usePhotoStudio } from '../../app/PhotoContext';
+import { create15x10PdfFromPngBlob } from './pdf15x10';
 
 // 15x10 cm horizontal a 300 DPI => 1800 x 1200 px
 const SHEET_W = 1800;
@@ -28,8 +30,8 @@ function getTemplateSlots(type) {
   const pH = 4.5 * CM_PX; // 540 px (4.5 cm)
 
   if (type === 'carnet6') {
-    const gapX = Math.round((SHEET_W - cW * 3) / 4);
-    const gapY = Math.round((SHEET_H - cH * 2) / 3);
+    const gapX = (SHEET_W - cW * 3) / 4;
+    const gapY = (SHEET_H - cH * 2) / 3;
     return [0, 1].flatMap((r) =>
       [0, 1, 2].map((c) => ({
         x: gapX + c * (cW + gapX),
@@ -41,8 +43,8 @@ function getTemplateSlots(type) {
   }
 
   if (type === 'pasaporte4') {
-    const gapX = Math.round((SHEET_W - pW * 2) / 3);
-    const gapY = Math.round((SHEET_H - pH * 2) / 3);
+    const gapX = (SHEET_W - pW * 2) / 3;
+    const gapY = (SHEET_H - pH * 2) / 3;
     return [0, 1].flatMap((r) =>
       [0, 1].map((c) => ({
         x: gapX + c * (pW + gapX),
@@ -55,9 +57,9 @@ function getTemplateSlots(type) {
 
   // Opción A Mixta (por defecto): 4 Carnet (izquierda 2x2) + 2 Pasaporte (derecha 1x2)
   const totalW = cW * 2 + pW;
-  const gapX = Math.round((SHEET_W - totalW) / 4);
-  const gapYCarnet = Math.round((SHEET_H - cH * 2) / 3);
-  const gapYPasaporte = Math.round((SHEET_H - pH * 2) / 3);
+  const gapX = (SHEET_W - totalW) / 4;
+  const gapYCarnet = (SHEET_H - cH * 2) / 3;
+  const gapYPasaporte = (SHEET_H - pH * 2) / 3;
 
   return [
     { x: gapX, y: gapYCarnet, w: cW, h: cH },
@@ -74,6 +76,7 @@ export default function PrintPage() {
   const navigate = useNavigate();
   const canvasRef = useRef(null);
   const [printSrc, setPrintSrc] = useState('');
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -84,6 +87,8 @@ export default function PrintPage() {
     const ctx = canvas.getContext('2d');
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(0, 0, SHEET_W, SHEET_H);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
 
     const img = new Image();
     img.crossOrigin = 'anonymous';
@@ -97,6 +102,8 @@ export default function PrintPage() {
         ctx.rect(slot.x, slot.y, slot.w, slot.h);
         ctx.clip();
 
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
         ctx.filter = `brightness(${adjustments.brightness}%) contrast(${adjustments.contrast}%)`;
         const baseScale = Math.max(slot.w / img.width, slot.h / img.height);
         const scale = baseScale * (adjustments.zoom / 100);
@@ -108,9 +115,9 @@ export default function PrintPage() {
         ctx.drawImage(img, drawX, drawY, drawW, drawH);
         ctx.restore();
 
-        // Guía de corte fina
-        ctx.strokeStyle = '#cbd5e1';
-        ctx.lineWidth = 2;
+        // Guía de corte fina y nítida
+        ctx.strokeStyle = '#94a3b8';
+        ctx.lineWidth = 1.5;
         ctx.strokeRect(slot.x, slot.y, slot.w, slot.h);
       });
 
@@ -128,10 +135,33 @@ export default function PrintPage() {
     if (!canvas) return;
     const mime = format === 'png' ? 'image/png' : 'image/jpeg';
     const link = document.createElement('a');
-    link.download = `fotocarnet-10x15-horizontal.${format}`;
+    link.download = `fotocarnet-15x10-300dpi.${format}`;
     link.href = canvas.toDataURL(mime, 1.0);
     link.click();
-    showToast(`Plantilla horizontal descargada en ${format.toUpperCase()}`, 'success');
+    showToast(`Plantilla descargada en ${format.toUpperCase()} (300 DPI)`, 'success');
+  }
+
+  async function handleDownloadPdf() {
+    const canvas = canvasRef.current;
+    if (!canvas || isExportingPdf) return;
+    setIsExportingPdf(true);
+    try {
+      const pngDataUrl = canvas.toDataURL('image/png', 1.0);
+      const pdfBlob = await create15x10PdfBlobFromPngBlob(pngDataUrl);
+      const url = URL.createObjectURL(pdfBlob);
+
+      const link = document.createElement('a');
+      link.download = 'fotocarnet-15x10-alta-calidad.pdf';
+      link.href = url;
+      link.click();
+
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      showToast('PDF 15×10 cm sin compresión listo para imprimir', 'success');
+    } catch {
+      handleDownload('png');
+    } finally {
+      setIsExportingPdf(false);
+    }
   }
 
   async function handleShareToPrinterApp() {
@@ -140,23 +170,23 @@ export default function PrintPage() {
 
     canvas.toBlob(async (blob) => {
       if (!blob) return;
-      const file = new File([blob], 'fotocarnet-10x15-horizontal.jpg', {
-        type: 'image/jpeg',
+      const file = new File([blob], 'fotocarnet-15x10-300dpi.png', {
+        type: 'image/png',
       });
 
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
         try {
           await navigator.share({
             files: [file],
-            title: 'Plantilla Carnet y Pasaporte 10x15 cm',
+            title: 'Plantilla Carnet y Pasaporte 15x10 cm',
           });
         } catch {
           // Usuario canceló compartir
         }
       } else {
-        handleDownload('jpg');
+        handleDownload('png');
       }
-    }, 'image/jpeg', 1.0);
+    }, 'image/png', 1.0);
   }
 
   function handlePrint() {
@@ -168,7 +198,7 @@ export default function PrintPage() {
       id: 'mixed',
       tag: 'Opción A • Mixta',
       title: '4 Carnet + 2 Pasaporte',
-      desc: '3x4 cm y 3.5x4.5 cm en 10x15 cm',
+      desc: '3x4 cm y 3.5x4.5 cm en 15x10 cm',
     },
     {
       id: 'carnet6',
@@ -191,10 +221,10 @@ export default function PrintPage() {
           <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
             <div>
               <h2 className="text-lg sm:text-xl font-bold text-slate-900">
-                3. Hoja Lista para Imprimir (10x15 cm / 4x6")
+                3. Hoja Lista para Imprimir (15 x 10 cm Horizontal)
               </h2>
               <p className="text-xs sm:text-sm text-slate-500">
-                Formato horizontal automático (300 DPI) con medidas oficiales.
+                Máxima nitidez (300 DPI) con suavizado alto, guías finas y PDF 150×100 mm sin compresión.
               </p>
             </div>
             <button
@@ -247,13 +277,13 @@ export default function PrintPage() {
             </div>
             <div className="flex flex-wrap items-center justify-center gap-4 mt-3 text-xs text-slate-600 font-medium">
               <span className="flex items-center gap-1">
-                <Maximize className="w-3.5 h-3.5 text-blue-600" /> Papel: 15 x 10 cm (Horizontal)
+                <Maximize className="w-3.5 h-3.5 text-blue-600" /> Hoja: 15 x 10 cm (150×100 mm)
               </span>
               <span className="flex items-center gap-1">
-                <Scissors className="w-3.5 h-3.5 text-slate-500" /> Guías de corte incluidas
+                <Scissors className="w-3.5 h-3.5 text-slate-500" /> Guías finas 1.5 px
               </span>
               <span className="flex items-center gap-1">
-                <Sparkles className="w-3.5 h-3.5 text-emerald-600" /> Calidad: 300 DPI (1800x1200 px)
+                <Sparkles className="w-3.5 h-3.5 text-emerald-600" /> 300 DPI (1800×1200 px) • Sin pérdida
               </span>
             </div>
           </div>
@@ -261,19 +291,31 @@ export default function PrintPage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 mt-6">
             <button
               type="button"
-              onClick={handlePrint}
-              className="bg-blue-600 hover:bg-blue-700 active:scale-[0.99] text-white font-bold py-4 px-5 rounded-2xl shadow-lg shadow-blue-600/30 transition flex items-center justify-center gap-2.5 text-base"
+              onClick={handleDownloadPdf}
+              disabled={isExportingPdf}
+              className="bg-blue-600 hover:bg-blue-700 disabled:opacity-60 active:scale-[0.99] text-white font-bold py-4 px-5 rounded-2xl shadow-lg shadow-blue-600/30 transition flex items-center justify-center gap-2.5 text-base"
             >
-              <Printer className="w-6 h-6" />
+              <FileText className="w-6 h-6" />
               <div className="text-left">
-                <span className="block leading-tight">Imprimir Directamente</span>
+                <span className="block leading-tight">
+                  {isExportingPdf ? 'Generando PDF...' : 'PDF 15×10 cm (Máxima Nitidez)'}
+                </span>
                 <span className="block text-[11px] font-normal text-blue-100">
-                  Horizontal • Papel 10x15 cm
+                  150×100 mm horizontal • Imagen PNG sin compresión
                 </span>
               </div>
             </button>
 
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-4 gap-2">
+              <button
+                type="button"
+                onClick={handlePrint}
+                className="bg-slate-800 hover:bg-slate-900 active:scale-[0.99] text-white font-bold py-3.5 px-2 rounded-2xl shadow-md transition flex flex-col items-center justify-center gap-1 text-xs"
+              >
+                <Printer className="w-5 h-5 text-blue-300" />
+                <span>Imprimir</span>
+                <span className="text-[10px] font-normal text-slate-300">Navegador</span>
+              </button>
               <button
                 type="button"
                 onClick={handleShareToPrinterApp}
@@ -281,25 +323,25 @@ export default function PrintPage() {
               >
                 <Share2 className="w-5 h-5" />
                 <span>Enviar App</span>
-                <span className="text-[10px] font-normal text-emerald-100">Móvil / Wi-Fi</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleDownload('jpg')}
-                className="bg-slate-900 hover:bg-slate-800 active:scale-[0.99] text-white font-bold py-3.5 px-2 rounded-2xl shadow-md transition flex flex-col items-center justify-center gap-1 text-xs"
-              >
-                <Download className="w-5 h-5 text-emerald-400" />
-                <span>JPG</span>
-                <span className="text-[10px] font-normal text-slate-400">10x15 cm</span>
+                <span className="text-[10px] font-normal text-emerald-100">PNG 300 DPI</span>
               </button>
               <button
                 type="button"
                 onClick={() => handleDownload('png')}
+                className="bg-slate-900 hover:bg-slate-800 active:scale-[0.99] text-white font-bold py-3.5 px-2 rounded-2xl shadow-md transition flex flex-col items-center justify-center gap-1 text-xs"
+              >
+                <FileImage className="w-5 h-5 text-blue-400" />
+                <span>PNG</span>
+                <span className="text-[10px] font-normal text-slate-400">Sin pérdida</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDownload('jpg')}
                 className="bg-slate-100 hover:bg-slate-200 active:scale-[0.99] text-slate-800 border border-slate-300 font-bold py-3.5 px-2 rounded-2xl transition flex flex-col items-center justify-center gap-1 text-xs"
               >
-                <FileImage className="w-5 h-5 text-blue-600" />
-                <span>PNG</span>
-                <span className="text-[10px] font-normal text-slate-500">300 DPI</span>
+                <Download className="w-5 h-5 text-emerald-600" />
+                <span>JPG</span>
+                <span className="text-[10px] font-normal text-slate-500">1800×1200</span>
               </button>
             </div>
           </div>
@@ -307,9 +349,9 @@ export default function PrintPage() {
           <div className="mt-5 bg-amber-50 border border-amber-200/80 rounded-2xl p-3.5 text-xs text-amber-900 flex items-start gap-2.5">
             <Smartphone className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
             <div>
-              <p className="font-bold">Impresión rápida desde celular o PC:</p>
+              <p className="font-bold">Cómo sacar la máxima calidad en papel fotográfico:</p>
               <p className="mt-0.5 text-amber-800">
-                En celular, usa <strong>Enviar App</strong> para abrir la hoja directo en Epson iPrint / HP Smart en formato <strong>10x15 cm (4x6") Sin Bordes</strong>. En PC, verifica que el tamaño de papel sea <strong>10x15 cm</strong> y la escala esté al <strong>100 %</strong>.
+                Abre <strong>PDF 15×10 cm (Máxima Nitidez)</strong> o envía el <strong>PNG</strong> a la app de tu impresora con papel fotográfico brillante (<em>Glossy</em>) en tamaño <strong>15×10 cm (10×15 cm) horizontal</strong> y escala al <strong>100 %</strong>.
               </p>
             </div>
           </div>
@@ -319,7 +361,7 @@ export default function PrintPage() {
       {/* Área exclusiva para impresión 150mm x 100mm */}
       {printSrc && (
         <div id="print-area" className="hidden">
-          <img src={printSrc} alt="Plantilla FotoCarnet 10x15cm" />
+          <img src={printSrc} alt="Plantilla FotoCarnet 15x10cm" />
         </div>
       )}
     </>
