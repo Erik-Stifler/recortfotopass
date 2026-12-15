@@ -1,220 +1,210 @@
 // src/features/sheet-export/pdf15x10.js
 
-function crc32(bytes) {
-  let crc = 0xffffffff;
-  for (let i = 0; i < bytes.length; i++) {
-    crc ^= bytes[i];
-    for (let j = 0; j < 8; j++) {
-      crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+// 152 mm x 102 mm (papel 4R horizontal) en puntos PDF (1 mm = 2.83464567 pt)
+const PAGE_W_PT = 152 * 2.83464567; // 430.8661 pt
+const PAGE_H_PT = 102 * 2.83464567; // 289.1339 pt
+
+function dataUrlToUint8Array(dataUrl) {
+  const base64 = dataUrl.split(',')[1];
+  const binary = atob(base64);
+  const len = binary.length;
+  const bytes = new Uint8Array(len);
+  for (let i = 0; i < len; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+/**
+ * Extrae el encabezado IHDR y concatena los bloques IDAT de un PNG RGB de 8 bits
+ * para incrustarlo como stream FlateDecode nativo en el PDF sin pérdida de calidad.
+ */
+function parsePngForPdf(pngBytes) {
+  const PNG_SIG = [137, 80, 78, 71, 13, 10, 26, 10];
+  for (let i = 0; i < 8; i++) {
+    if (pngBytes[i] !== PNG_SIG[i]) {
+      throw new Error('El archivo generado no es un PNG válido.');
     }
   }
-  return (crc ^ 0xffffffff) >>> 0;
-}
 
-function adler32(bytes) {
-  let a = 1;
-  let b = 0;
-  for (let i = 0; i < bytes.length; i++) {
-    a = (a + bytes[i]) % 65521;
-    b = (b + a) % 65521;
-  }
-  return ((b << 16) | a) >>> 0;
-}
-
-// Empaqueta datos sin compresión dentro de un stream zlib válido para PDF /FlateDecode
-function wrapDeflateStored(rawBytes) {
-  const blocks = [];
-  const maxBlock = 65535;
-  let offset = 0;
-
-  while (offset < rawBytes.length) {
-    const len = Math.min(maxBlock, rawBytes.length - offset);
-    const isFinal = offset + len === rawBytes.length ? 1 : 0;
-    const nlen = ~len & 0xffff;
-
-    const block = new Uint8Array(5 + len);
-    block[0] = isFinal;
-    block[1] = len & 0xff;
-    block[2] = (len >>> 8) & 0xff;
-    block[3] = nlen & 0xff;
-    block[4] = (nlen >>> 8) & 0xff;
-    block.set(rawBytes.subarray(offset, offset + len), 5);
-    blocks.push(block);
-    offset += len;
-  }
-
-  const bodyLen = blocks.reduce((acc, b) => acc + b.length, 0);
-  const adler = adler32(rawBytes);
-
-  // Header zlib (CMF=0x78, FLG=0x01) + bloques + Adler32 big-endian (4 bytes)
-  const out = new Uint8Array(2 + bodyLen + 4);
-  out[0] = 0x78;
-  out[1] = 0x01;
-
-  let pos = 2;
-  for (const b of blocks) {
-    out.set(b, pos);
-    pos += b.length;
-  }
-
-  out[pos] = (adler >>> 24) & 0xff;
-  out[pos + 1] = (adler >>> 16) & 0xff;
-  out[pos + 2] = (adler >>> 8) & 0xff;
-  out[pos + 3] = adler & 0xff;
-  return out;
-}
-
-// Lee un PNG en memoria y extrae píxeles RGB sin pérdida
-async function decodePngToRgb(pngDataUrl) {
-  const res = await fetch(pngDataUrl);
-  const pngBytes = new Uint8Array(await res.arrayBuffer());
-
-  // Firma PNG: 89 50 4E 47 0D 0A 1A 0A
   const view = new DataView(pngBytes.buffer, pngBytes.byteOffset, pngBytes.byteLength);
-  let pos = 8;
+  let offset = 8;
   let width = 0;
   let height = 0;
+  let bitDepth = 8;
+  let colorType = 2;
   const idatChunks = [];
+  let totalIdatLen = 0;
 
-  while (pos + 12 <= pngBytes.length) {
-    const length = view.getUint32(pos, false);
+  while (offset < pngBytes.length) {
+    const length = view.getUint32(offset, false);
     const type = String.fromCharCode(
-      pngBytes[pos + 4],
-      pngBytes[pos + 5],
-      pngBytes[pos + 6],
-      pngBytes[pos + 7]
+      pngBytes[offset + 4],
+      pngBytes[offset + 5],
+      pngBytes[offset + 6],
+      pngBytes[offset + 7]
     );
-    const dataStart = pos + 8;
-    const dataEnd = dataStart + length;
+    const dataStart = offset + 8;
 
     if (type === 'IHDR') {
       width = view.getUint32(dataStart, false);
       height = view.getUint32(dataStart + 4, false);
+      bitDepth = pngBytes[dataStart + 8];
+      colorType = pngBytes[dataStart + 9];
     } else if (type === 'IDAT') {
-      idatChunks.push(pngBytes.subarray(dataStart, dataEnd));
+      const chunk = pngBytes.subarray(dataStart, dataStart + length);
+      idatChunks.push(chunk);
+      totalIdatLen += chunk.length;
     } else if (type === 'IEND') {
       break;
     }
 
-    pos = dataEnd + 4; // +4 bytes CRC
+    offset += 12 + length;
   }
 
-  // Usa DecompressionStream nativa del navegador para descomprimir el flujo IDAT (zlib)
-  const idatTotal = idatChunks.reduce((acc, c) => acc + c.length, 0);
-  const zlibStreamBytes = new Uint8Array(idatTotal);
-  let zPos = 0;
-  for (const c of idatChunks) {
-    zlibStreamBytes.set(c, zPos);
-    zPos += c.length;
+  if (!width || !height || totalIdatLen === 0) {
+    throw new Error('No se pudieron leer las dimensiones o datos IDAT del PNG.');
   }
 
-  const ds = new DecompressionStream('deflate');
-  const writer = ds.writable.getWriter();
-  writer.write(zlibStreamBytes);
-  writer.close();
-  const rawScanlines = new Uint8Array(await new Response(ds.readable).arrayBuffer());
-
-  // Reconstruye filtro PNG (soporta tipo 0 y 1/2/3/4 básicos; para canvas 2D suele usar 0 o 2)
-  const stride = width * 3;
-  const rgbOut = new Uint8Array(width * height * 3);
-  let inIdx = 0;
-
-  for (let y = 0; y < height; y++) {
-    const filterType = rawScanlines[inIdx++];
-    const rowStart = y * stride;
-    const prevRowStart = (y - 1) * stride;
-
-    for (let x = 0; x < stride; x++) {
-      const rawByte = rawScanlines[inIdx++];
-      const a = x >= 3 ? rgbOut[rowStart + x - 3] : 0;
-      const b = y > 0 ? rgbOut[prevRowStart + x] : 0;
-      const c = x >= 3 && y > 0 ? rgbOut[prevRowStart + x - 3] : 0;
-
-      let val = rawByte;
-      if (filterType === 1) val = (rawByte + a) & 0xff;
-      else if (filterType === 2) val = (rawByte + b) & 0xff;
-      else if (filterType === 3) val = (rawByte + Math.floor((a + b) / 2)) & 0xff;
-      else if (filterType === 4) {
-        const p = a + b - c;
-        const pa = Math.abs(p - a);
-        const pb = Math.abs(p - b);
-        const pc = Math.abs(p - c);
-        const pr = pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
-        val = (rawByte + pr) & 0xff;
-      }
-
-      rgbOut[rowStart + x] = val;
-    }
+  if (colorType !== 2 || bitDepth !== 8) {
+    throw new Error(`Formato PNG no soportado directamente para PDF (colorType=${colorType}, bitDepth=${bitDepth}).`);
   }
 
-  return { width, height, rgbBytes: rgbOut };
+  const idatData = new Uint8Array(totalIdatLen);
+  let pos = 0;
+  for (const chunk of idatChunks) {
+    idatData.set(chunk, pos);
+    pos += chunk.length;
+  }
+
+  return { width, height, bitDepth, idatData };
 }
 
+/**
+ * Convierte un DataURL (PNG o RGBA) a un PNG RGB opaco de 8 bits sin canal alfa
+ * para garantizar compatibilidad total con lectores PDF y controladores de impresora.
+ */
+async function ensureOpaqueRgbPngBytes(imageDataUrl) {
+  const img = await new Promise((resolve, reject) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = reject;
+    el.src = imageDataUrl;
+  });
+
+  const canvas = document.createElement('canvas');
+  canvas.width = img.width;
+  canvas.height = img.height;
+  const ctx = canvas.getContext('2d', { alpha: false });
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, 0, 0);
+
+  const rgbPngUrl = canvas.toDataURL('image/png', 1.0);
+  return dataUrlToUint8Array(rgbPngUrl);
+}
+
+/**
+ * Genera un PDF de 1 página en formato horizontal 4R (152 mm x 102 mm)
+ * incrustando el stream PNG sin re-compresión JPEG con pérdida.
+ *
+ * @param {string} pngDataUrl - DataURL de la plantilla generada en el canvas
+ * @returns {Promise<Blob>} Blob del archivo PDF listo para descargar o imprimir
+ */
 export async function create15x10PdfFromPngBlob(pngDataUrl) {
-  const { width, height, rgbBytes } = await decodePngToRgb(pngDataUrl);
-  const flateStream = wrapDeflateStored(rgbBytes);
+  const rawBytes = dataUrlToUint8Array(pngDataUrl);
 
-  // 150 mm x 100 mm en puntos PDF (1 mm = 72 / 25.4 pt)
-  const pageW = ((150 * 72) / 25.4).toFixed(2); // 425.20
-  const pageH = ((100 * 72) / 25.4).toFixed(2); // 283.46
-
-  const encoder = new TextEncoder();
-  const parts = [];
-  const offsets = [0];
-  let totalLen = 0;
-
-  const pushStr = (str) => {
-    const bytes = encoder.encode(str);
-    parts.push(bytes);
-    totalLen += bytes.length;
-  };
-
-  const pushBytes = (bytes) => {
-    parts.push(bytes);
-    totalLen += bytes.length;
-  };
-
-  const startObj = (id) => {
-    offsets[id] = totalLen;
-    pushStr(`${id} 0 obj\n`);
-  };
-
-  pushStr('%PDF-1.4\n');
-
-  startObj(1);
-  pushStr('<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
-
-  startObj(2);
-  pushStr('<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n');
-
-  startObj(3);
-  pushStr(
-    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageW} ${pageH}] ` +
-      `/Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>\nendobj\n`
-  );
-
-  startObj(4);
-  pushStr(
-    `<< /Type /XObject /Subtype /Image /Width ${width} /Height ${height} ` +
-      `/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /Length ${flateStream.length} >>\nstream\n`
-  );
-  pushBytes(flateStream);
-  pushStr('\nendstream\nendobj\n');
-
-  const contentStream = `q ${pageW} 0 0 ${pageH} 0 0 cm /Im0 Do Q\n`;
-  startObj(5);
-  pushStr(`<< /Length ${contentStream.length} >>\nstream\n${contentStream}endstream\nendobj\n`);
-
-  const xrefOffset = totalLen;
-  pushStr(`xref\n0 6\n0000000000 65535 f \n`);
-  for (let i = 1; i <= 5; i++) {
-    pushStr(`${String(offsets[i]).padStart(10, '0')} 00000 n \n`);
+  let parsed;
+  try {
+    parsed = parsePngForPdf(rawBytes);
+  } catch {
+    // Si el canvas devolvió RGBA (colorType 6), lo normalizamos a RGB opaco (colorType 2)
+    const rgbBytes = await ensureOpaqueRgbPngBytes(pngDataUrl);
+    parsed = parsePngForPdf(rgbBytes);
   }
 
-  pushStr(`trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`);
+  const { width: imgW, height: imgH, bitDepth, idatData } = parsed;
 
-  // Mantener referencia a crc32 si se requiere en validaciones posteriores
-  void crc32;
+  const encoder = new TextEncoder();
+  const chunks = [];
+  const offsets = [0];
+  let totalLength = 0;
 
-  return new Blob(parts, { type: 'application/pdf' });
+  function pushString(str) {
+    const encoded = encoder.encode(str);
+    chunks.push(encoded);
+    totalLength += encoded.length;
+  }
+
+  function pushBytes(bytes) {
+    chunks.push(bytes);
+    totalLength += bytes.length;
+  }
+
+  function startObject(objNum) {
+    offsets[objNum] = totalLength;
+    pushString(`${objNum} 0 obj\n`);
+  }
+
+  function endObject() {
+    pushString('endobj\n');
+  }
+
+  // Cabecera PDF 1.4 con marcador binario
+  pushString('%PDF-1.4\n');
+  pushBytes(new Uint8Array([37, 226, 227, 207, 211, 10]));
+
+  // Objeto 1: Catalog
+  startObject(1);
+  pushString('<< /Type /Catalog /Pages 2 0 R >>\n');
+  endObject();
+
+  // Objeto 2: Pages
+  startObject(2);
+  pushString('<< /Type /Pages /Kids [3 0 R] /Count 1 >>\n');
+  endObject();
+
+  // Objeto 3: Page (4R horizontal: 152 mm x 102 mm)
+  startObject(3);
+  pushString(
+    `<< /Type /Page /Parent 2 0 R ` +
+      `/MediaBox [0 0 ${PAGE_W_PT.toFixed(4)} ${PAGE_H_PT.toFixed(4)}] ` +
+      `/Resources << /XObject << /Im0 4 0 R >> >> ` +
+      `/Contents 5 0 R >>\n`
+  );
+  endObject();
+
+  // Objeto 4: Image XObject con predictor PNG (FlateDecode sin pérdida)
+  startObject(4);
+  pushString(
+    `<< /Type /XObject /Subtype /Image ` +
+      `/Width ${imgW} /Height ${imgH} ` +
+      `/ColorSpace /DeviceRGB /BitsPerComponent ${bitDepth} ` +
+      `/Filter /FlateDecode ` +
+      `/DecodeParms << /Predictor 15 /Colors 3 /BitsPerComponent ${bitDepth} /Columns ${imgW} >> ` +
+      `/Length ${idatData.length} >>\nstream\n`
+  );
+  pushBytes(idatData);
+  pushString('\nendstream\n');
+  endObject();
+
+  // Objeto 5: Content stream escalando la imagen exactamente a 152 mm x 102 mm
+  const contentStream = `q\n${PAGE_W_PT.toFixed(4)} 0 0 ${PAGE_H_PT.toFixed(4)} 0 0 cm\n/Im0 Do\nQ\n`;
+  startObject(5);
+  pushString(`<< /Length ${contentStream.length} >>\nstream\n${contentStream}endstream\n`);
+  endObject();
+
+  // Tabla de referencias cruzadas (xref)
+  const xrefOffset = totalLength;
+  pushString('xref\n0 6\n');
+  pushString('0000000000 65535 f \n');
+  for (let i = 1; i <= 5; i++) {
+    pushString(`${String(offsets[i]).padStart(10, '0')} 00000 n \n`);
+  }
+
+  pushString(`trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`);
+
+  return new Blob(chunks, { type: 'application/pdf' });
 }
