@@ -18,9 +18,9 @@ import {
 import { usePhotoStudio } from '../../app/PhotoContext';
 import { create15x10PdfFromPngBlob } from './pdf15x10';
 
-// 15x10 cm horizontal a 300 DPI => 1800 x 1200 px
-const SHEET_W = 1800;
-const SHEET_H = 1200;
+// Papel 4R (102 x 152 mm => 15.2 x 10.2 cm horizontal) a 300 DPI => 1824 x 1224 px
+const SHEET_W = 1824;
+const SHEET_H = 1224;
 const CM_PX = 120; // 1 cm = 120 px @ 300 DPI
 
 // Dimensiones del visor de edición en EditionPage.jsx (600x800)
@@ -28,8 +28,8 @@ const EDITOR_W = 600;
 const EDITOR_H = 800;
 
 function getTemplateSlots(type) {
-  const cW = 3 * CM_PX;   // 360 px (3 cm)
-  const cH = 4 * CM_PX;   // 480 px (4 cm)
+  const cW = 3 * CM_PX;   // 360 px (3.0 cm)
+  const cH = 4 * CM_PX;   // 480 px (4.0 cm)
   const pW = 3.5 * CM_PX; // 420 px (3.5 cm)
   const pH = 4.5 * CM_PX; // 540 px (4.5 cm)
 
@@ -59,7 +59,7 @@ function getTemplateSlots(type) {
     );
   }
 
-  // Opción A Mixta (igual que la plantilla 156356): 4 Carnet (izquierda 2x2) + 2 Pasaporte (derecha 1x2)
+  // Opción A Mixta: 4 Carnet (izquierda 2x2) + 2 Pasaporte (derecha 1x2)
   const totalW = cW * 2 + pW;
   const gapX = (SHEET_W - totalW) / 4;
   const gapYCarnet = (SHEET_H - cH * 2) / 3;
@@ -109,8 +109,7 @@ export default function PrintPage() {
         ctx.imageSmoothingQuality = 'high';
         ctx.filter = `brightness(${adjustments.brightness}%) contrast(${adjustments.contrast}%)`;
 
-        // Escala base en función del alto de cada ranura para que el rostro y el traje
-        // se vean con la misma proporción de tamaño en 3x4 cm y 3.5x4.5 cm
+        // Escala base en función del alto de cada ranura para mantener proporción uniforme
         const baseScale = slot.h / img.height;
         const scale = baseScale * (adjustments.zoom / 100);
         const drawW = img.width * scale;
@@ -145,10 +144,10 @@ export default function PrintPage() {
     if (!canvas) return;
     const mime = format === 'png' ? 'image/png' : 'image/jpeg';
     const link = document.createElement('a');
-    link.download = `fotocarnet-15x10-300dpi.${format}`;
+    link.download = `fotocarnet-4r-152x102mm-300dpi.${format}`;
     link.href = canvas.toDataURL(mime, 1.0);
     link.click();
-    showToast(`Plantilla descargada en ${format.toUpperCase()} (300 DPI)`, 'success');
+    showToast(`Plantilla 4R descargada en ${format.toUpperCase()} (300 DPI)`, 'success');
   }
 
   async function handleDownloadPdf() {
@@ -161,12 +160,12 @@ export default function PrintPage() {
       const url = URL.createObjectURL(pdfBlob);
 
       const link = document.createElement('a');
-      link.download = 'fotocarnet-15x10-alta-calidad.pdf';
+      link.download = 'fotocarnet-4r-152x102mm-alta-calidad.pdf';
       link.href = url;
       link.click();
 
       setTimeout(() => URL.revokeObjectURL(url), 5000);
-      showToast('PDF 15×10 cm sin compresión listo para imprimir', 'success');
+      showToast('PDF 4R (152×102 mm) sin compresión listo para imprimir', 'success');
     } catch {
       handleDownload('png');
     } finally {
@@ -180,7 +179,7 @@ export default function PrintPage() {
 
     canvas.toBlob(async (blob) => {
       if (!blob) return;
-      const file = new File([blob], 'fotocarnet-15x10-300dpi.png', {
+      const file = new File([blob], 'fotocarnet-4r-152x102mm-300dpi.png', {
         type: 'image/png',
       });
 
@@ -188,7 +187,7 @@ export default function PrintPage() {
         try {
           await navigator.share({
             files: [file],
-            title: 'Plantilla Carnet y Pasaporte 15x10 cm',
+            title: 'Plantilla Carnet y Pasaporte 4R (152x102 mm)',
           });
         } catch {
           // Usuario canceló compartir
@@ -208,7 +207,7 @@ export default function PrintPage() {
       id: 'mixed',
       tag: 'Opción A • Mixta',
       title: '4 Carnet + 2 Pasaporte',
-      desc: '3x4 cm y 3.5x4.5 cm en 15x10 cm',
+      desc: '3x4 cm y 3.5x4.5 cm en papel 4R (15.2×10.2 cm)',
     },
     {
       id: 'carnet6',
@@ -231,10 +230,10 @@ export default function PrintPage() {
           <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
             <div>
               <h2 className="text-lg sm:text-xl font-bold text-slate-900">
-                3. Hoja Lista para Imprimir (15 x 10 cm Horizontal)
+                3. Hoja Lista para Imprimir (Papel 4R • 152 × 102 mm Horizontal)
               </h2>
               <p className="text-xs sm:text-sm text-slate-500">
-                Medidas exactas 3×4 cm y 3.5×4.5 cm con proporción uniforme en 15×10 cm a 300 DPI.
+                Medidas exactas 3×4 cm y 3.5×4.5 cm calibradas para papel 4R (102×152 mm) a 300 DPI.
               </p>
             </div>
             <button
@@ -287,13 +286,13 @@ export default function PrintPage() {
             </div>
             <div className="flex flex-wrap items-center justify-center gap-4 mt-3 text-xs text-slate-600 font-medium">
               <span className="flex items-center gap-1">
-                <Maximize className="w-3.5 h-3.5 text-blue-600" /> Hoja: 15 x 10 cm (150×100 mm)
+                <Maximize className="w-3.5 h-3.5 text-blue-600" /> Papel 4R: 152×102 mm (15.2×10.2 cm)
               </span>
               <span className="flex items-center gap-1">
                 <Scissors className="w-3.5 h-3.5 text-slate-500" /> Guías finas 1.5 px
               </span>
               <span className="flex items-center gap-1">
-                <Sparkles className="w-3.5 h-3.5 text-emerald-600" /> 300 DPI (1800×1200 px) • Sin pérdida
+                <Sparkles className="w-3.5 h-3.5 text-emerald-600" /> 300 DPI (1824×1224 px) • Sin pérdida
               </span>
             </div>
           </div>
@@ -308,10 +307,10 @@ export default function PrintPage() {
               <FileText className="w-6 h-6" />
               <div className="text-left">
                 <span className="block leading-tight">
-                  {isExportingPdf ? 'Generando PDF...' : 'PDF 15×10 cm (Máxima Nitidez)'}
+                  {isExportingPdf ? 'Generando PDF...' : 'PDF 4R 152×102 mm (Máxima Nitidez)'}
                 </span>
                 <span className="block text-[11px] font-normal text-blue-100">
-                  150×100 mm horizontal • Imagen PNG sin compresión
+                  152×102 mm horizontal • Imagen PNG sin compresión
                 </span>
               </div>
             </button>
@@ -351,7 +350,7 @@ export default function PrintPage() {
               >
                 <Download className="w-5 h-5 text-emerald-600" />
                 <span>JPG</span>
-                <span className="text-[10px] font-normal text-slate-500">1800×1200</span>
+                <span className="text-[10px] font-normal text-slate-500">1824×1224</span>
               </button>
             </div>
           </div>
@@ -359,19 +358,19 @@ export default function PrintPage() {
           <div className="mt-5 bg-amber-50 border border-amber-200/80 rounded-2xl p-3.5 text-xs text-amber-900 flex items-start gap-2.5">
             <Smartphone className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
             <div>
-              <p className="font-bold">Cómo lograr exactamente el tamaño de la plantilla 156356 al imprimir:</p>
+              <p className="font-bold">Configuración recomendada para tu papel 4R (102×152 mm):</p>
               <p className="mt-0.5 text-amber-800">
-                Descarga el <strong>PDF 15×10 cm</strong> o el <strong>JPG/PNG</strong> y ábrelo en el visor o app de tu impresora con papel <strong>15×10 cm (10×15 cm) horizontal</strong> y escala al <strong>100 %</strong> (sin “Ajustar al área de impresión”).
+                Selecciona papel <strong>4×6 pulg. / 102×152 mm (4R)</strong> en <strong>orientación horizontal</strong>, papel <strong>fotográfico brillante (*glossy*)</strong> y escala al <strong>100 %</strong> (sin “Ajustar al área de impresión”).
               </p>
             </div>
           </div>
         </div>
       </section>
 
-      {/* Área exclusiva para impresión 150mm x 100mm */}
+      {/* Área exclusiva para impresión 152mm x 102mm (4R horizontal) */}
       {printSrc && (
         <div id="print-area" className="hidden">
-          <img src={printSrc} alt="Plantilla FotoCarnet 15x10cm" />
+          <img src={printSrc} alt="Plantilla FotoCarnet 4R 152x102mm" />
         </div>
       )}
     </>
