@@ -23,6 +23,10 @@ const SHEET_W = 1800;
 const SHEET_H = 1200;
 const CM_PX = 120; // 1 cm = 120 px @ 300 DPI
 
+// Dimensiones del visor de edición en EditionPage.jsx (600x800)
+const EDITOR_W = 600;
+const EDITOR_H = 800;
+
 function getTemplateSlots(type) {
   const cW = 3 * CM_PX;   // 360 px (3 cm)
   const cH = 4 * CM_PX;   // 480 px (4 cm)
@@ -55,7 +59,7 @@ function getTemplateSlots(type) {
     );
   }
 
-  // Opción A Mixta (por defecto): 4 Carnet (izquierda 2x2) + 2 Pasaporte (derecha 1x2)
+  // Opción A Mixta (igual que la plantilla 156356): 4 Carnet (izquierda 2x2) + 2 Pasaporte (derecha 1x2)
   const totalW = cW * 2 + pW;
   const gapX = (SHEET_W - totalW) / 4;
   const gapYCarnet = (SHEET_H - cH * 2) / 3;
@@ -94,7 +98,6 @@ export default function PrintPage() {
     img.crossOrigin = 'anonymous';
     img.onload = () => {
       const slots = getTemplateSlots(templateType || 'mixed');
-      const scaleFactor = 0.6;
 
       slots.forEach((slot) => {
         ctx.save();
@@ -105,12 +108,19 @@ export default function PrintPage() {
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = 'high';
         ctx.filter = `brightness(${adjustments.brightness}%) contrast(${adjustments.contrast}%)`;
-        const baseScale = Math.max(slot.w / img.width, slot.h / img.height);
+
+        // Escala base en función del alto de cada ranura para que el rostro y el traje
+        // se vean con la misma proporción de tamaño en 3x4 cm y 3.5x4.5 cm
+        const baseScale = slot.h / img.height;
         const scale = baseScale * (adjustments.zoom / 100);
         const drawW = img.width * scale;
         const drawH = img.height * scale;
-        const drawX = slot.x + (slot.w - drawW) / 2 + adjustments.offsetX * scaleFactor;
-        const drawY = slot.y + (slot.h - drawH) / 2 + adjustments.offsetY * scaleFactor;
+
+        const offsetXInSlot = (adjustments.offsetX / EDITOR_W) * slot.w;
+        const offsetYInSlot = (adjustments.offsetY / EDITOR_H) * slot.h;
+
+        const drawX = slot.x + (slot.w - drawW) / 2 + offsetXInSlot;
+        const drawY = slot.y + (slot.h - drawH) / 2 + offsetYInSlot;
 
         ctx.drawImage(img, drawX, drawY, drawW, drawH);
         ctx.restore();
@@ -147,7 +157,7 @@ export default function PrintPage() {
     setIsExportingPdf(true);
     try {
       const pngDataUrl = canvas.toDataURL('image/png', 1.0);
-      const pdfBlob = await create15x10PdfBlobFromPngBlob(pngDataUrl);
+      const pdfBlob = await create15x10PdfFromPngBlob(pngDataUrl);
       const url = URL.createObjectURL(pdfBlob);
 
       const link = document.createElement('a');
@@ -224,7 +234,7 @@ export default function PrintPage() {
                 3. Hoja Lista para Imprimir (15 x 10 cm Horizontal)
               </h2>
               <p className="text-xs sm:text-sm text-slate-500">
-                Máxima nitidez (300 DPI) con suavizado alto, guías finas y PDF 150×100 mm sin compresión.
+                Medidas exactas 3×4 cm y 3.5×4.5 cm con proporción uniforme en 15×10 cm a 300 DPI.
               </p>
             </div>
             <button
@@ -349,9 +359,9 @@ export default function PrintPage() {
           <div className="mt-5 bg-amber-50 border border-amber-200/80 rounded-2xl p-3.5 text-xs text-amber-900 flex items-start gap-2.5">
             <Smartphone className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
             <div>
-              <p className="font-bold">Cómo sacar la máxima calidad en papel fotográfico:</p>
+              <p className="font-bold">Cómo lograr exactamente el tamaño de la plantilla 156356 al imprimir:</p>
               <p className="mt-0.5 text-amber-800">
-                Abre <strong>PDF 15×10 cm (Máxima Nitidez)</strong> o envía el <strong>PNG</strong> a la app de tu impresora con papel fotográfico brillante (<em>Glossy</em>) en tamaño <strong>15×10 cm (10×15 cm) horizontal</strong> y escala al <strong>100 %</strong>.
+                Descarga el <strong>PDF 15×10 cm</strong> o el <strong>JPG/PNG</strong> y ábrelo en el visor o app de tu impresora con papel <strong>15×10 cm (10×15 cm) horizontal</strong> y escala al <strong>100 %</strong> (sin “Ajustar al área de impresión”).
               </p>
             </div>
           </div>
