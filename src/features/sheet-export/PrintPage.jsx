@@ -21,17 +21,19 @@ import { create15x10PdfFromPngBlob } from './pdf15x10';
 // Papel 4R (102 x 152 mm => 15.2 x 10.2 cm horizontal) a 300 DPI => 1824 x 1224 px
 const SHEET_W = 1824;
 const SHEET_H = 1224;
-const CM_PX = 120; // 1 cm = 120 px @ 300 DPI
+const CM_PX = 120; // 1 cm = 120 px @ 300 DPI (1 mm = 12 px)
 
 // Dimensiones del visor de edición en EditionPage.jsx (600x800)
 const EDITOR_W = 600;
 const EDITOR_H = 800;
 
 function getTemplateSlots(type) {
-  const cW = 3 * CM_PX;   // 360 px (3.0 cm)
-  const cH = 4 * CM_PX;   // 480 px (4.0 cm)
-  const pW = 3.5 * CM_PX; // 420 px (3.5 cm)
-  const pH = 4.5 * CM_PX; // 540 px (4.5 cm)
+  const extra2mm = 0.2 * CM_PX; // +2 mm (+24 px a 300 DPI)
+
+  const cW = 3 * CM_PX + extra2mm;   // 3.0 cm + 2 mm (384 px)
+  const cH = 4 * CM_PX + extra2mm;   // 4.0 cm + 2 mm (504 px)
+  const pW = 3.5 * CM_PX + extra2mm; // 3.5 cm + 2 mm (444 px)
+  const pH = 4.5 * CM_PX + extra2mm; // 4.5 cm + 2 mm (564 px)
 
   if (type === 'carnet6') {
     const gapX = (SHEET_W - cW * 3) / 4;
@@ -207,19 +209,19 @@ export default function PrintPage() {
       id: 'mixed',
       tag: 'Opción A • Mixta',
       title: '4 Carnet + 2 Pasaporte',
-      desc: '3x4 cm y 3.5x4.5 cm en papel 4R (15.2×10.2 cm)',
+      desc: '3x4 cm y 3.5x4.5 cm (+2 mm) en papel 4R',
     },
     {
       id: 'carnet6',
       tag: 'Opción B • Carnet',
       title: '6 Fotos Carnet (3x4 cm)',
-      desc: 'Ideal para DNI, colegio, trámites',
+      desc: 'Ideal para DNI, colegio, trámites (+2 mm)',
     },
     {
       id: 'pasaporte4',
       tag: 'Opción C • Pasaporte',
       title: '4 Fotos Pasaporte (3.5x4.5)',
-      desc: 'Ideal para visa, pasaporte, brevete',
+      desc: 'Ideal para visa, pasaporte, brevete (+2 mm)',
     },
   ];
 
@@ -233,7 +235,7 @@ export default function PrintPage() {
                 3. Hoja Lista para Imprimir (Papel 4R • 152 × 102 mm Horizontal)
               </h2>
               <p className="text-xs sm:text-sm text-slate-500">
-                Medidas exactas 3×4 cm y 3.5×4.5 cm calibradas para papel 4R (102×152 mm) a 300 DPI.
+                Calibrado para papel 4R (102×152 mm) a 300 DPI con compensación de +2 mm en cada lado.
               </p>
             </div>
             <button
@@ -289,7 +291,7 @@ export default function PrintPage() {
                 <Maximize className="w-3.5 h-3.5 text-blue-600" /> Papel 4R: 152×102 mm (15.2×10.2 cm)
               </span>
               <span className="flex items-center gap-1">
-                <Scissors className="w-3.5 h-3.5 text-slate-500" /> Guías finas 1.5 px
+                <Scissors className="w-3.5 h-3.5 text-slate-500" /> Guías finas 1.5 px (+2 mm)
               </span>
               <span className="flex items-center gap-1">
                 <Sparkles className="w-3.5 h-3.5 text-emerald-600" /> 300 DPI (1824×1224 px) • Sin pérdida
@@ -358,9 +360,9 @@ export default function PrintPage() {
           <div className="mt-5 bg-amber-50 border border-amber-200/80 rounded-2xl p-3.5 text-xs text-amber-900 flex items-start gap-2.5">
             <Smartphone className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
             <div>
-              <p className="font-bold">Configuración recomendada para tu papel 4R (102×152 mm):</p>
+              <p className="font-bold">Prueba con regla en tu papel 4R (102×152 mm):</p>
               <p className="mt-0.5 text-amber-800">
-                Selecciona papel <strong>4×6 pulg. / 102×152 mm (4R)</strong> en <strong>orientación horizontal</strong>, papel <strong>fotográfico brillante (*glossy*)</strong> y escala al <strong>100 %</strong> (sin “Ajustar al área de impresión”).
+                Imprime en <strong>10×15 cm / 4R horizontal</strong> con papel fotográfico brillante y mide cada recuadro: si el lado corto queda exacto con <strong>+2 mm</strong>, revisa también el lado largo para ver si necesita un ajuste proporcional o si ya quedó a tu medida.
               </p>
             </div>
           </div>
