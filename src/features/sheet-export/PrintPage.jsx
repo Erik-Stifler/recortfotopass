@@ -254,7 +254,7 @@ export default function PrintPage() {
     {
       id: 'mixed33',
       tag: 'Opción D • Mixta 3+3',
-      title: '3 Carnet + 3 Pasaporte',
+      title: '3 Carnet + 3 Pasaporte'de los chamos,
       desc: '3 de 3x4 cm y 3 de 3.5x4.5 cm (+2 mm) en 4R',
     },
   ];
