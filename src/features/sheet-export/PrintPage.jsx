@@ -61,6 +61,28 @@ function getTemplateSlots(type) {
     );
   }
 
+  if (type === 'mixed33') {
+    const gapY = Math.max(12, (SHEET_H - (cH + pH)) / 3);
+    const carnetGapX = (SHEET_W - cW * 3) / 4;
+    const pasaporteGapX = (SHEET_W - pW * 3) / 4;
+
+    const carnets = [0, 1, 2].map((c) => ({
+      x: carnetGapX + c * (cW + carnetGapX),
+      y: gapY,
+      w: cW,
+      h: cH,
+    }));
+
+    const pasaportes = [0, 1, 2].map((c) => ({
+      x: pasaporteGapX + c * (pW + pasaporteGapX),
+      y: gapY * 2 + cH,
+      w: pW,
+      h: pH,
+    }));
+
+    return [...carnets, ...pasaportes];
+  }
+
   // Opción A Mixta: 4 Carnet (izquierda 2x2) + 2 Pasaporte (derecha 1x2)
   const totalW = cW * 2 + pW;
   const gapX = (SHEET_W - totalW) / 4;
@@ -111,8 +133,6 @@ export default function PrintPage() {
         ctx.imageSmoothingQuality = 'high';
         ctx.filter = `brightness(${adjustments.brightness}%) contrast(${adjustments.contrast}%)`;
 
-        // Escala base en función del alto de cada ranura para mantener proporción uniforme
-        // ✅ PEGA ESTO:
         const bleed1mm = 0.1 * CM_PX; // +1 mm (+12 px a 300 DPI) para eliminar filos blancos
 
         // Cubre ancho y alto del recuadro sin dejar espacio blanco a los costados
@@ -134,9 +154,9 @@ export default function PrintPage() {
         ctx.drawImage(img, drawX, drawY, drawW, drawH);
         ctx.restore();
 
-        // Guía de corte fina y nítida
-        ctx.strokeStyle = '#d6d3d3ff';
-        ctx.lineWidth = 1.5;
+        // Guía de corte ultra fina y muy clara para que no se note al cortar
+        ctx.strokeStyle = '#e2e8f0';
+        ctx.lineWidth = 0.5;
         ctx.strokeRect(slot.x, slot.y, slot.w, slot.h);
       });
 
@@ -231,6 +251,12 @@ export default function PrintPage() {
       title: '4 Fotos Pasaporte (3.5x4.5)',
       desc: 'Ideal para visa, pasaporte, brevete (+2 mm)',
     },
+    {
+      id: 'mixed33',
+      tag: 'Opción D • Mixta 3+3',
+      title: '3 Carnet + 3 Pasaporte',
+      desc: '3 de 3x4 cm y 3 de 3.5x4.5 cm (+2 mm) en 4R',
+    },
   ];
 
   return (
@@ -255,7 +281,7 @@ export default function PrintPage() {
             </button>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
             {options.map((opt) => {
               const selected = (templateType || 'mixed') === opt.id;
               return (
@@ -299,7 +325,7 @@ export default function PrintPage() {
                 <Maximize className="w-3.5 h-3.5 text-blue-600" /> Papel 4R: 152×102 mm (15.2×10.2 cm)
               </span>
               <span className="flex items-center gap-1">
-                <Scissors className="w-3.5 h-3.5 text-slate-500" /> Guías finas 1.5 px (+2 mm)
+                <Scissors className="w-3.5 h-3.5 text-slate-500" /> Guías finas 0.5 px (+2 mm)
               </span>
               <span className="flex items-center gap-1">
                 <Sparkles className="w-3.5 h-3.5 text-emerald-600" /> 300 DPI (1824×1224 px) • Sin pérdida
