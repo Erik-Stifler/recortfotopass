@@ -112,13 +112,21 @@ export default function PrintPage() {
         ctx.filter = `brightness(${adjustments.brightness}%) contrast(${adjustments.contrast}%)`;
 
         // Escala base en función del alto de cada ranura para mantener proporción uniforme
-        const baseScale = slot.h / img.height;
-        const scale = baseScale * (adjustments.zoom / 100);
+        // ✅ PEGA ESTO:
+        const bleed1mm = 0.1 * CM_PX; // +1 mm (+12 px a 300 DPI) para eliminar filos blancos
+
+        // Cubre ancho y alto del recuadro sin dejar espacio blanco a los costados
+        const coverScale = Math.max(
+          (slot.w + bleed1mm * 2) / img.width,
+          (slot.h + bleed1mm * 2) / img.height
+        );
+        const scale = coverScale * (adjustments.zoom / 100);
         const drawW = img.width * scale;
         const drawH = img.height * scale;
 
         const offsetXInSlot = (adjustments.offsetX / EDITOR_W) * slot.w;
-        const offsetYInSlot = (adjustments.offsetY / EDITOR_H) * slot.h;
+        // Sube ~1 mm (-12 px) para compensar el milímetro que faltaba hacia arriba
+        const offsetYInSlot = (adjustments.offsetY / EDITOR_H) * slot.h - bleed1mm;
 
         const drawX = slot.x + (slot.w - drawW) / 2 + offsetXInSlot;
         const drawY = slot.y + (slot.h - drawH) / 2 + offsetYInSlot;
@@ -127,7 +135,7 @@ export default function PrintPage() {
         ctx.restore();
 
         // Guía de corte fina y nítida
-        ctx.strokeStyle = '#94a3b8';
+        ctx.strokeStyle = '#d6d3d3ff';
         ctx.lineWidth = 1.5;
         ctx.strokeRect(slot.x, slot.y, slot.w, slot.h);
       });
